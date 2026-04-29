@@ -1,0 +1,58 @@
+# Secrets
+.env
+.env.local
+*.pem
+credentials.json
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+dist/
+build/
+.venv/
+venv/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+
+# Data
+data/raw/
+data/cache/
+data/qdrant/
+data/embeddings/
+data/*.tar.gz
+*.pdf
+!data/golden/**/*.pdf
+
+# Models (downloaded HF caches)
+.cache/
+models/
+*.safetensors
+*.bin
+
+# Logs
+logs/
+*.log
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Docker
+.docker/
+
+# Streamlit
+.streamlit/secrets.toml
+
+# uv
+uv.lock
