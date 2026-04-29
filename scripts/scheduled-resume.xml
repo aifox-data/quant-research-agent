@@ -1,0 +1,105 @@
+<?xml version="1.0" encoding="UTF-16"?>
+<!--
+  Windows Task Scheduler import file for the quant-research-agent
+  scheduled-resume task.
+
+  Before importing:
+
+    1. Edit the StartBoundary below to your local rate-limit reset time.
+       Use 24h format. Example: "T03:05:00" = 03:05 AM.
+
+    2. Edit the <Command> path to match where you put the project on disk.
+       Default assumes C:\dev\quant-research-agent.
+
+    3. Replace the UserId placeholder ("REPLACE_WITH_USERNAME") with your
+       Windows username (e.g. "billy"). To find it, run `whoami` in cmd.
+
+  To import via PowerShell (admin):
+
+    Register-ScheduledTask -Xml (Get-Content -Raw `
+      "C:\dev\quant-research-agent\scripts\scheduled-resume.xml") `
+      -TaskName "QuantAgentResume"
+
+  To import via cmd (admin):
+
+    schtasks /Create /TN "QuantAgentResume" ^
+      /XML "C:\dev\quant-research-agent\scripts\scheduled-resume.xml"
+
+  To verify:    schtasks /Query /TN "QuantAgentResume" /V /FO LIST
+  To run now:   schtasks /Run /TN "QuantAgentResume"
+  To delete:    schtasks /Delete /TN "QuantAgentResume" /F
+-->
+<Task version="1.4" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+  <RegistrationInfo>
+    <Description>Resume queued Claude Code work on quant-research-agent after the rate-limit window resets. Reads .claude-queue\next-task.md if present.</Description>
+    <URI>\QuantAgentResume</URI>
+  </RegistrationInfo>
+
+  <Triggers>
+    <CalendarTrigger>
+      <!-- 03:05 AM local time, every day. Edit StartBoundary as needed. -->
+      <StartBoundary>2026-05-01T03:05:00</StartBoundary>
+      <Enabled>true</Enabled>
+      <ScheduleByDay>
+        <DaysInterval>1</DaysInterval>
+      </ScheduleByDay>
+    </CalendarTrigger>
+  </Triggers>
+
+  <Principals>
+    <Principal id="Author">
+      <UserId>REPLACE_WITH_USERNAME</UserId>
+      <LogonType>InteractiveToken</LogonType>
+      <RunLevel>LeastPrivilege</RunLevel>
+    </Principal>
+  </Principals>
+
+  <Settings>
+    <!-- Power: still run on battery so a sleeping laptop doesn't skip it. -->
+    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
+    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
+
+    <!-- If the machine was off at the trigger time, run as soon as it boots. -->
+    <StartWhenAvailable>true</StartWhenAvailable>
+
+    <!-- Wake the machine to fire the task. Requires "Allow wake timers" in
+         Power Options > Edit Plan Settings > Advanced. -->
+    <WakeToRun>true</WakeToRun>
+
+    <!-- Network is required for `claude` to call the API. -->
+    <RunOnlyIfNetworkAvailable>true</RunOnlyIfNetworkAvailable>
+
+    <!-- Don't restrict to idle. -->
+    <RunOnlyIfIdle>false</RunOnlyIfIdle>
+
+    <!-- Hard time limit. 4h is generous; tune down for tighter SLA. -->
+    <ExecutionTimeLimit>PT4H</ExecutionTimeLimit>
+
+    <AllowHardTerminate>true</AllowHardTerminate>
+    <AllowStartOnDemand>true</AllowStartOnDemand>
+    <Enabled>true</Enabled>
+    <Hidden>false</Hidden>
+
+    <!-- If the task fails, retry every 30 min, up to 3 times. -->
+    <RestartOnFailure>
+      <Interval>PT30M</Interval>
+      <Count>3</Count>
+    </RestartOnFailure>
+
+    <Priority>7</Priority>
+
+    <IdleSettings>
+      <StopOnIdleEnd>false</StopOnIdleEnd>
+      <RestartOnIdle>false</RestartOnIdle>
+    </IdleSettings>
+
+    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
+  </Settings>
+
+  <Actions Context="Author">
+    <Exec>
+      <Command>C:\dev\quant-research-agent\scripts\scheduled-resume.bat</Command>
+      <WorkingDirectory>C:\dev\quant-research-agent</WorkingDirectory>
+    </Exec>
+  </Actions>
+</Task>
