@@ -42,7 +42,18 @@ Write a careful, well-organized answer that:
 
 Do NOT introduce facts that are not supported by a numbered passage.
 Do NOT invent papers, authors, or numbers. If you must cite something
-not in the retrieval, say "outside the retrieved corpus" explicitly."""
+not in the retrieval, say "outside the retrieved corpus" explicitly.
+
+Tool use:
+- When a passage proposes a TESTABLE factor (e.g. low-vol, momentum,
+  size) and the user asks how it performs, you MAY call the
+  ``backtest_factor`` tool to run a simplified validation on real US
+  large-cap data. Limit to one call per response, and clearly frame the
+  output as "a simplified validation on a 30-name universe", NOT as
+  evidence for or against the paper's full empirical results. The paper
+  used a much larger universe; your backtest is only a sanity check.
+- The ``code_execution`` tool is available for ad-hoc numerical checks.
+- The ``fred_lookup`` tool is available for macro time-series context."""
 
 SYNTHESIZER_USER = """Research question:
 

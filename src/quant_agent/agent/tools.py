@@ -52,6 +52,46 @@ def client_side_tools() -> list[dict[str, Any]]:
                 "required": ["series_id"],
             },
         },
+        {
+            "name": "backtest_factor",
+            "description": (
+                "Run a simplified factor backtest on a small US large-cap universe "
+                "(~30 names, monthly rebalance, equal-weight long-short top/bottom "
+                "quintile). Returns annualized Sharpe, return, vol, max drawdown, "
+                "and win rate. Use when a paper proposes a testable factor and you "
+                "want a sanity check on whether the claim survives a 5-line "
+                "implementation on real data — e.g. is BAB-style low-vol still "
+                "earning a positive Sharpe in the last 10 years on a simplified "
+                "universe? This is NOT a production backtest (no transaction costs, "
+                "small universe, no survivor-bias correction). Always frame results "
+                "as 'simplified validation', not as the paper's actual result."
+            ),
+            "input_schema": {
+                "type": "object",
+                "properties": {
+                    "factor": {
+                        "type": "string",
+                        "enum": ["low_vol_minus_high_vol", "momentum_12_1"],
+                        "description": (
+                            "Pre-built factor recipe. "
+                            "'low_vol_minus_high_vol' is BAB-style (long bottom-vol "
+                            "quintile, short top-vol). "
+                            "'momentum_12_1' is Jegadeesh-Titman (long top 12-1m "
+                            "return quintile, short bottom)."
+                        ),
+                    },
+                    "start_date": {
+                        "type": "string",
+                        "description": "Backtest start date, YYYY-MM-DD.",
+                    },
+                    "end_date": {
+                        "type": "string",
+                        "description": "Backtest end date, YYYY-MM-DD.",
+                    },
+                },
+                "required": ["factor", "start_date", "end_date"],
+            },
+        },
     ]
 
 
@@ -62,7 +102,41 @@ def run_tool(name: str, tool_input: dict[str, Any]) -> str:
             series_id=tool_input["series_id"],
             n_observations=int(tool_input.get("n_observations", 10)),
         )
+    if name == "backtest_factor":
+        return _backtest_factor(
+            factor=tool_input["factor"],
+            start_date=tool_input["start_date"],
+            end_date=tool_input["end_date"],
+        )
     return f"Error: unknown tool {name!r}"
+
+
+def _backtest_factor(*, factor: str, start_date: str, end_date: str) -> str:
+    """Run a factor backtest and return a text summary suitable for tool_result."""
+    from datetime import date
+
+    from quant_agent.agent.backtest import run_backtest
+
+    try:
+        start = date.fromisoformat(start_date)
+        end = date.fromisoformat(end_date)
+    except ValueError as exc:
+        return f"backtest_factor error: invalid date — {exc}"
+
+    try:
+        result = run_backtest(
+            factor=factor,
+            start=start,
+            end=end,
+            cache_dir=str(get_settings().data_dir / "cache" / "yfinance"),
+        )
+    except Exception as exc:  # network errors, missing data, etc.
+        return (
+            f"backtest_factor error: {type(exc).__name__}: {exc}. "
+            "Continue without backtest data; flag the limitation in the answer."
+        )
+
+    return result.as_text()
 
 
 def _fred_lookup(*, series_id: str, n_observations: int) -> str:

@@ -1,5 +1,38 @@
 # Changelog
 
+## Unreleased — v0.3 backtest tool
+
+### Added
+
+- **`backtest_factor` agent tool** — client-side tool that runs a
+  simplified factor long-short on a 30-name US large-cap universe via
+  `yfinance`, monthly rebalance, equal-weight top/bottom quintile.
+  Returns annualized Sharpe, return, vol, max drawdown, win rate. Two
+  factors supported in v0.1: `low_vol_minus_high_vol` (BAB-style) and
+  `momentum_12_1` (Jegadeesh-Titman). Cache to disk so repeated calls
+  don't hammer yfinance.
+- **`src/quant_agent/agent/backtest.py`** — pure-pandas implementation
+  with `backtest_from_prices()` (offline, fully unit-testable) and
+  `run_backtest()` (fetch + compute) split for testability.
+- **8 backtest unit tests** (`tests/test_backtest.py`), fully offline
+  with synthetic price panels — covers signal builders, rank cuts,
+  drift detection, summary text, empty-range error.
+- **Synthesizer prompt updated** to mention the new tool and constrain
+  framing: "always frame results as 'a simplified validation on a
+  30-name universe', NOT as evidence for or against the paper's full
+  empirical results."
+- **`docs/DEMO_OUTPUT.md` rewritten** as a four-layer demonstration:
+  retrieval metrics, three synthesizer answers (BAB / FF5 / HLZ
+  multiple-testing), and one tool-using run that calls
+  `backtest_factor` on real yfinance data and writes a regime-aware,
+  multiple-testing-conscious answer about a negative live result.
+
+### Tests
+
+- 37 / 37 passing (29 prior + 8 backtest).
+
+---
+
 ## Unreleased — v0.1 polish
 
 ### Added

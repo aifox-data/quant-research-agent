@@ -35,9 +35,18 @@ piece to a production system.
 
 ## v0.3 — verification, not just retrieval (1 week)
 
-- [ ] **Backtest tool**. Connect the code-execution sandbox to a small
-      `vectorbt`-based backtester so the agent can verify factor claims
-      on real return series instead of just describing them.
+- [x] **Backtest tool** — `src/quant_agent/agent/backtest.py` plus
+      `backtest_factor` registered as a client-side tool. Pure-pandas
+      monthly long-short on a 30-name US large-cap universe via
+      `yfinance`, with disk caching at `data/cache/yfinance/`. Two
+      factors in v0.1 (`low_vol_minus_high_vol`, `momentum_12_1`); 8
+      offline unit tests with synthetic price panels. Synthesizer
+      prompt updated so the agent calls the tool only with explicit
+      "simplified validation, not the paper's full result" framing —
+      see `docs/DEMO_OUTPUT.md` Layer 3 for the canonical run.
+- [ ] **More factors**. Add value (HML), profitability (RMW), and a
+      betting-against-beta variant with proper beta-rank weighting
+      (CAPM-regression beta against SPY) instead of realized-vol proxy.
 - [ ] **FRED tool with charts**. Currently returns a textual table;
       extend to return inline matplotlib chart for sanity-check vision.
 - [ ] **Citation snippet alignment**. Map `[n]` markers back to the exact
