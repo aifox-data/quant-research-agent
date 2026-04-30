@@ -164,13 +164,29 @@ st.divider()
 with st.sidebar:
     st.subheader("Corpus")
     st.caption(
-        "12 hand-picked papers covering factor investing, anomalies, multiple "
-        "testing, and ML-quant pitfalls. Replace with your own arXiv ingest "
-        "via `make ingest-arxiv`."
+        f"{len(rows)} hand-picked papers covering factor investing, anomalies, "
+        "multiple testing, and ML-quant pitfalls. Replace with your own arXiv "
+        "ingest via `make ingest-arxiv`."
     )
-    for row in rows:
-        with st.expander(f"{row['title'][:55]}", expanded=False):
-            st.markdown(f"*{row.get('authors', '')}* — {row.get('venue', '')} {row.get('year', '')}")
+    # Group by year for a cleaner browse
+    rows_by_year = sorted(rows, key=lambda r: r.get("year", ""), reverse=True)
+    for row in rows_by_year:
+        title = row["title"]
+        # Use first author + et al. when there are multiple authors
+        authors_full = row.get("authors", "")
+        first_author = authors_full.split(",")[0].strip() if authors_full else ""
+        author_short = (
+            f"{first_author} et al." if "," in authors_full and first_author else first_author
+        )
+        venue = row.get("venue", "")
+        year = row.get("year", "")
+        with st.expander(title, expanded=False):
+            st.markdown(
+                f"<span class='pill pill-grey'>{year}</span>"
+                f"<span class='pill pill-blue'>{venue}</span>",
+                unsafe_allow_html=True,
+            )
+            st.caption(author_short)
             st.write(row["text"][:400] + ("..." if len(row["text"]) > 400 else ""))
 
     st.subheader("Retrieval metrics")
@@ -195,23 +211,49 @@ with st.sidebar:
 # Main: question input + sample buttons
 # --------------------------------------------------------------------------- #
 
-SAMPLE_QUESTIONS = [
-    "Explain the betting-against-beta (BAB) factor and the mechanism Frazzini and Pedersen propose for it.",
-    "How does the Fama-French five-factor model differ from the three-factor model? Which factor becomes redundant?",
-    "What multiple-testing concern do Harvey, Liu, and Zhu raise, and what t-stat threshold do they propose?",
-    "What are the most-cited pitfalls in ML-driven systematic trading according to Lopez de Prado?",
-    "Compare the Hou-Xue-Zhang q-factor model to the Fama-French five-factor model.",
+SAMPLE_QUESTIONS: list[dict[str, str]] = [
+    {
+        "label": "BAB factor",
+        "topic": "Factor model",
+        "question": "Explain the betting-against-beta (BAB) factor and the mechanism Frazzini and Pedersen propose for it.",
+    },
+    {
+        "label": "Fama-French 5",
+        "topic": "Asset pricing",
+        "question": "How does the Fama-French five-factor model differ from the three-factor model? Which factor becomes redundant?",
+    },
+    {
+        "label": "Multiple testing",
+        "topic": "Methodology",
+        "question": "What multiple-testing concern do Harvey, Liu, and Zhu raise, and what t-stat threshold do they propose?",
+    },
+    {
+        "label": "ML-quant pitfalls",
+        "topic": "Research process",
+        "question": "What are the most-cited pitfalls in ML-driven systematic trading according to Lopez de Prado?",
+    },
+    {
+        "label": "q-factor vs FF5",
+        "topic": "Model comparison",
+        "question": "Compare the Hou-Xue-Zhang q-factor model to the Fama-French five-factor model.",
+    },
 ]
 
 st.subheader("Ask a research question")
+st.caption("Click a sample to load it, or type your own. Hover a sample to see the full question.")
 
 if "question_text" not in st.session_state:
-    st.session_state.question_text = SAMPLE_QUESTIONS[0]
+    st.session_state.question_text = SAMPLE_QUESTIONS[0]["question"]
 
-cols = st.columns([1, 1, 1, 1, 1])
+cols = st.columns(len(SAMPLE_QUESTIONS))
 for i, sq in enumerate(SAMPLE_QUESTIONS):
-    if cols[i % 5].button(f"Sample {i + 1}", key=f"sample_{i}", use_container_width=True):
-        st.session_state.question_text = sq
+    if cols[i].button(
+        sq["label"],
+        key=f"sample_{i}",
+        help=f"{sq['topic']} — {sq['question']}",
+        use_container_width=True,
+    ):
+        st.session_state.question_text = sq["question"]
 
 question = st.text_area(
     "Your question:",
@@ -287,8 +329,10 @@ def render_retrieval(query: str, top_k: int = 6) -> None:
     )
     st.altair_chart(chart, use_container_width=True)
 
-    # ---- Cards --------------------------------------------------------------
-    st.subheader("Retrieved passages")
+    # ---- Query analysis -----------------------------------------------------
+    from quant_agent.retrieval.bm25_index import tokenize as bm25_tokenize
+
+    raw_tokens = bm25_tokenize(query)
     _STOPWORDS = {
         "the", "and", "for", "with", "that", "this", "from", "are", "was",
         "were", "their", "they", "them", "what", "which", "who", "how", "why",
@@ -298,18 +342,42 @@ def render_retrieval(query: str, top_k: int = 6) -> None:
         "about", "also", "would", "could", "should", "between", "among",
         "explain", "summarize", "describe", "compare", "discuss", "propose",
     }
-    query_terms = {t.lower() for t in query.split() if len(t) > 2 and t.lower() not in _STOPWORDS}
+    keep_tokens = [t for t in raw_tokens if len(t) > 2 and t not in _STOPWORDS]
+    with st.expander(f"How BM25 sees your query ({len(keep_tokens)} content tokens)", expanded=False):
+        st.markdown(
+            "Tokens that drive the BM25 score (stopwords filtered for display only — "
+            "the actual BM25 search uses all tokens, weighted by IDF):"
+        )
+        token_html = " ".join(
+            f"<span class='pill pill-blue'>{t}</span>" for t in keep_tokens
+        )
+        st.markdown(f"<div style='line-height: 2.2;'>{token_html}</div>", unsafe_allow_html=True)
+
+    # ---- Cards --------------------------------------------------------------
+    st.subheader("Retrieved passages")
+    query_terms = set(keep_tokens)
+
+    # Score-tier coloring: top score gets green, score >= 50% of top gets blue,
+    # else grey. Communicates "how confident is BM25 about this hit?".
+    top_score = hits[0].score if hits else 1.0
 
     for i, hit in enumerate(hits, start=1):
         title = hit.chunk.metadata.get("title", "")
         authors = hit.chunk.metadata.get("authors", "")
         year = hit.chunk.metadata.get("year", "")
         venue = hit.chunk.metadata.get("venue", "")
+
+        ratio = hit.score / top_score if top_score > 0 else 0
+        if ratio >= 0.85:
+            tier_class, tier_label = "pill-green", "strong match"
+        elif ratio >= 0.5:
+            tier_class, tier_label = "pill-blue", "good match"
+        else:
+            tier_class, tier_label = "pill-grey", "weak match"
+
         # Highlight query terms in snippet
         snippet = hit.chunk.text[:600] + ("..." if len(hit.chunk.text) > 600 else "")
         for term in query_terms:
-            # Simple case-insensitive highlight; not regex-safe for arbitrary terms
-            # but query_terms here are word-tokenized so OK.
             import re
 
             pattern = re.compile(rf"\b({re.escape(term)})\b", re.IGNORECASE)
@@ -318,7 +386,9 @@ def render_retrieval(query: str, top_k: int = 6) -> None:
         st.markdown(
             f"""
             <div class='src-box'>
-              <div class='src-title'>[{i}] {title}</div>
+              <div class='src-title'>[{i}] {title}
+                <span class='pill {tier_class}' style='margin-left: 8px;'>{tier_label}</span>
+              </div>
               <div class='src-meta'>
                 <code>{hit.chunk.source_id}</code> &nbsp;·&nbsp;
                 {authors} &nbsp;·&nbsp; {venue} {year} &nbsp;·&nbsp;
@@ -329,6 +399,34 @@ def render_retrieval(query: str, top_k: int = 6) -> None:
             """,
             unsafe_allow_html=True,
         )
+
+    # ---- Download results ---------------------------------------------------
+    payload = json.dumps(
+        {
+            "query": query,
+            "tokens_used": keep_tokens,
+            "hits": [
+                {
+                    "rank": i + 1,
+                    "source_id": h.chunk.source_id,
+                    "title": h.chunk.metadata.get("title", ""),
+                    "authors": h.chunk.metadata.get("authors", ""),
+                    "year": h.chunk.metadata.get("year", ""),
+                    "score": float(h.score),
+                    "snippet": h.chunk.text[:600],
+                }
+                for i, h in enumerate(hits)
+            ],
+        },
+        ensure_ascii=False,
+        indent=2,
+    )
+    st.download_button(
+        label="Download results as JSON",
+        data=payload,
+        file_name="retrieval_results.json",
+        mime="application/json",
+    )
 
 
 def run_full_agent(query: str) -> None:
@@ -392,8 +490,44 @@ if run_clicked and question.strip():
     else:
         render_retrieval(question)
 elif not run_clicked:
-    st.info(
-        "Pick a sample question above (or type your own) and click "
-        "**Run research**. The retrieval-only path runs without an API key; "
-        "set `ANTHROPIC_API_KEY` in your shell to enable the full agent."
-    )
+    c1, c2 = st.columns([2, 1])
+    with c1:
+        st.info(
+            "Pick a sample question above (or type your own) and click "
+            "**Run research**. The retrieval-only path runs without an API key; "
+            "set `ANTHROPIC_API_KEY` in your shell to enable the full agent.",
+        )
+    with c2:
+        st.markdown(
+            f"""
+            <div class='src-box'>
+              <div class='src-title'>What you'll see</div>
+              <div class='src-snippet'>
+                <ul style='margin: 0; padding-left: 18px;'>
+                  <li>Latency, hit count, top score</li>
+                  <li>Score distribution chart</li>
+                  <li>Cited passages with query terms highlighted</li>
+                  <li>Match-tier badges (strong / good / weak)</li>
+                  <li>Downloadable JSON of results</li>
+                </ul>
+              </div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+
+# --------------------------------------------------------------------------- #
+# Footer
+# --------------------------------------------------------------------------- #
+st.markdown(
+    """
+    <hr style='margin-top: 3rem; border: none; border-top: 1px solid #eef0f3;'/>
+    <div style='color: #6c757d; font-size: 0.82rem; text-align: center; padding: 0.6rem 0;'>
+      Quantitative Research Agent · Hybrid RAG + LangGraph + RAGAS eval ·
+      <code>claude-opus-4-7</code> with adaptive thinking.
+      See <code>docs/ARCHITECTURE.md</code> for design notes and
+      <code>docs/ROADMAP.md</code> for what's next.
+    </div>
+    """,
+    unsafe_allow_html=True,
+)
