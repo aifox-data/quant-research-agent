@@ -119,19 +119,29 @@ chat-with-PDF demo.
    research questions with expected key claims and required citations, scored
    by `claude-opus-4-7` as judge.
 
-Results table — fill in after running locally:
+### Measured (BM25-only, on the in-repo demo corpus, n=10 questions)
 
-| Metric | Score | Run |
-|---|---|---|
-| Retrieval Recall@10 | _ | `make eval-retrieval` |
-| Retrieval MRR | _ | `make eval-retrieval` |
-| RAGAS faithfulness | _ | `make eval-ragas` |
-| RAGAS answer relevancy | _ | `make eval-ragas` |
-| RAGAS context precision | _ | `make eval-ragas` |
-| Golden-set citation recall | _ | `make eval-golden` |
-| Avg latency p50 / p95 | _ / _ | logged in Langfuse |
+| Metric | Score |
+|---|---|
+| Recall@5 | **0.950** |
+| MRR | **0.950** |
+| nDCG@5 | **0.924** |
+| Latency (BM25 search, in-memory) | ~0.2 ms / query |
 
-See [`docs/EVAL.md`](docs/EVAL.md) for methodology.
+Reproduce: `python scripts/demo.py --no-llm` → numbers land in
+`docs/DEMO_OUTPUT.md`.
+
+### Pending (need `ANTHROPIC_API_KEY` + full corpus ingest)
+
+| Metric | Run |
+|---|---|
+| Retrieval Recall@10 (hybrid + rerank, larger corpus) | `make eval-retrieval` |
+| RAGAS faithfulness / answer relevancy / context precision-recall | `make eval-ragas` |
+| Golden-set citation recall | `make eval-golden` |
+| Avg latency p50 / p95 | logged in Langfuse |
+
+See [`docs/EVAL.md`](docs/EVAL.md) for methodology and
+[`docs/DEMO_OUTPUT.md`](docs/DEMO_OUTPUT.md) for an actual run.
 
 ---
 
@@ -210,25 +220,16 @@ docs/                        # Architecture, eval methodology
 
 ---
 
-## Roadmap (what I'd do next)
+## Roadmap
 
-The current build is the engineering foundation. Honest list of what's
-incomplete and what I'd add given another two weeks:
+See [`docs/ROADMAP.md`](docs/ROADMAP.md) for the full breakdown by version
+(corpus depth → verification → production engineering → eval depth).
 
-- **SEC EDGAR ingestion** — currently a stub. Add full 10-K / 10-Q parser
-  with section-aware chunking (Risk Factors, MD&A) and ticker metadata.
-- **Backtest tool** — wire the code-execution sandbox to a small
-  `vectorbt`-based backtester so the agent can verify factor claims
-  on real data instead of just describing them.
-- **Time-aware retrieval** — most q-fin questions are stale-sensitive;
-  add a recency-weighted re-ranker on top of the cross-encoder.
-- **Eval golden set growth** — current set is 30 hand-written questions;
-  expand to 200 across factor, macro, regulatory, and methodology categories.
-- **Caching strategy** — current Anthropic prompt-cache placement is
-  conservative. Worth profiling and putting `cache_control` on the
-  frozen system prompt + tool list once the corpus stabilizes.
-- **Streaming** — `messages.stream` end-to-end with token-level updates
-  to the Streamlit UI.
+## Project status
+
+Done in v0.1: scaffold, hybrid retrieval, agent, eval pipeline, UI, CI,
+scheduler. Current numbers and known limitations live in
+[`CHANGELOG.md`](CHANGELOG.md).
 
 ---
 

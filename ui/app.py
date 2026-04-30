@@ -66,6 +66,9 @@ st.markdown(
       }
       .stMetric { background: #fafbfc; border-radius: 8px; padding: 8px 12px;
                   border: 1px solid #eef0f3; }
+      mark { background: #fff3a8; padding: 1px 3px; border-radius: 3px; }
+      [data-testid="stMetricValue"] { font-size: 1.4rem !important; }
+      [data-testid="stMetricLabel"] { color: #6c757d !important; }
     </style>
     """,
     unsafe_allow_html=True,
@@ -237,26 +240,81 @@ st.divider()
 
 
 def render_retrieval(query: str, top_k: int = 6) -> None:
+    import altair as alt
+    import pandas as pd
+
     started = time.perf_counter()
     hits = index.search(query, top_k=top_k)
     elapsed_ms = (time.perf_counter() - started) * 1000
 
-    m1, m2, m3 = st.columns(3)
+    m1, m2, m3, m4 = st.columns(4)
     m1.metric("Hits returned", len(hits))
     m2.metric("Top BM25 score", f"{hits[0].score:.2f}" if hits else "—")
     m3.metric("Latency", f"{elapsed_ms:.1f} ms")
+    m4.metric("Corpus size", f"{len(chunks)} chunks")
 
     if not hits:
         st.warning("No BM25 matches in the demo corpus. Try a different question.")
         return
 
+    # ---- Visualization: retrieval score bar chart ---------------------------
+    st.subheader("Score distribution")
+    df = pd.DataFrame(
+        [
+            {
+                "rank": f"[{i + 1}] {(h.chunk.metadata.get('title', '')[:50] + '...') if len(h.chunk.metadata.get('title', '')) > 50 else h.chunk.metadata.get('title', '')}",
+                "score": float(h.score),
+                "source_id": h.chunk.source_id,
+                "rank_idx": i + 1,
+            }
+            for i, h in enumerate(hits)
+        ]
+    )
+    chart = (
+        alt.Chart(df)
+        .mark_bar(cornerRadiusEnd=4)
+        .encode(
+            y=alt.Y("rank:N", sort=None, title=None, axis=alt.Axis(labelLimit=400)),
+            x=alt.X("score:Q", title="BM25 score"),
+            color=alt.Color(
+                "score:Q",
+                scale=alt.Scale(scheme="blues"),
+                legend=None,
+            ),
+            tooltip=["source_id", "score"],
+        )
+        .properties(height=max(180, 32 * len(hits)))
+    )
+    st.altair_chart(chart, use_container_width=True)
+
+    # ---- Cards --------------------------------------------------------------
     st.subheader("Retrieved passages")
+    _STOPWORDS = {
+        "the", "and", "for", "with", "that", "this", "from", "are", "was",
+        "were", "their", "they", "them", "what", "which", "who", "how", "why",
+        "when", "where", "does", "did", "has", "have", "had", "into", "over",
+        "than", "then", "but", "not", "you", "your", "our", "its", "his", "her",
+        "any", "all", "some", "more", "most", "much", "such", "very", "out",
+        "about", "also", "would", "could", "should", "between", "among",
+        "explain", "summarize", "describe", "compare", "discuss", "propose",
+    }
+    query_terms = {t.lower() for t in query.split() if len(t) > 2 and t.lower() not in _STOPWORDS}
+
     for i, hit in enumerate(hits, start=1):
         title = hit.chunk.metadata.get("title", "")
         authors = hit.chunk.metadata.get("authors", "")
         year = hit.chunk.metadata.get("year", "")
         venue = hit.chunk.metadata.get("venue", "")
+        # Highlight query terms in snippet
         snippet = hit.chunk.text[:600] + ("..." if len(hit.chunk.text) > 600 else "")
+        for term in query_terms:
+            # Simple case-insensitive highlight; not regex-safe for arbitrary terms
+            # but query_terms here are word-tokenized so OK.
+            import re
+
+            pattern = re.compile(rf"\b({re.escape(term)})\b", re.IGNORECASE)
+            snippet = pattern.sub(r"<mark>\1</mark>", snippet)
+
         st.markdown(
             f"""
             <div class='src-box'>
