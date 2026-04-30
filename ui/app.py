@@ -24,6 +24,7 @@ from quant_agent.ingestion.chunker import Chunk, chunk_text  # noqa: E402
 from quant_agent.retrieval.bm25_index import BM25Index  # noqa: E402
 
 DEMO_CORPUS = PROJECT_ROOT / "data" / "golden" / "demo_corpus.jsonl"
+ARXIV_CORPUS = PROJECT_ROOT / "data" / "golden" / "arxiv_corpus.jsonl"
 EVAL_SET = PROJECT_ROOT / "data" / "golden" / "retrieval_eval.jsonl"
 
 
@@ -81,7 +82,8 @@ st.markdown(
 
 
 @st.cache_resource(show_spinner=False)
-def load_corpus_and_index() -> tuple[list[dict[str, str]], list[Chunk], BM25Index]:
+def load_curated_corpus() -> tuple[list[dict[str, str]], list[Chunk], BM25Index]:
+    """The 12 hand-picked, well-labelled q-fin papers shipped with the repo."""
     rows: list[dict[str, str]] = []
     with DEMO_CORPUS.open("r", encoding="utf-8") as f:
         for line in f:
@@ -112,6 +114,45 @@ def load_corpus_and_index() -> tuple[list[dict[str, str]], list[Chunk], BM25Inde
     return rows, chunks, index
 
 
+@st.cache_resource(show_spinner=False)
+def load_arxiv_corpus() -> tuple[list[dict[str, str]], list[Chunk], BM25Index] | None:
+    """Optional: BM25 corpus produced by `make ingest-arxiv`."""
+    if not ARXIV_CORPUS.exists():
+        return None
+    chunks: list[Chunk] = []
+    rows: list[dict[str, str]] = []
+    with ARXIV_CORPUS.open("r", encoding="utf-8") as f:
+        for line in f:
+            line = line.strip()
+            if not line:
+                continue
+            o = json.loads(line)
+            chunks.append(
+                Chunk(
+                    text=o["text"],
+                    source_id=o["source_id"],
+                    chunk_index=o["chunk_index"],
+                    char_start=o["char_start"],
+                    char_end=o["char_end"],
+                    metadata=o.get("metadata", {}),
+                )
+            )
+            # Each ingested chunk = one paper (we ingested abstracts only).
+            rows.append(
+                {
+                    "source_id": o["source_id"],
+                    "title": o["metadata"].get("title", ""),
+                    "authors": o["metadata"].get("authors", ""),
+                    "year": (o["metadata"].get("published", "") or "")[:4],
+                    "venue": "arXiv " + (o["metadata"].get("primary_category", "") or ""),
+                    "text": o["text"],
+                }
+            )
+    if not chunks:
+        return None
+    return rows, chunks, BM25Index(chunks)
+
+
 @st.cache_data(show_spinner=False)
 def compute_corpus_metrics(_index: BM25Index) -> dict[str, float]:
     """Run the retrieval-only metrics on the golden eval set."""
@@ -131,7 +172,8 @@ def compute_corpus_metrics(_index: BM25Index) -> dict[str, float]:
 # Header
 # --------------------------------------------------------------------------- #
 
-rows, chunks, index = load_corpus_and_index()
+curated = load_curated_corpus()
+arxiv = load_arxiv_corpus()
 
 st.title("Quantitative Research Agent")
 st.markdown(
@@ -148,8 +190,25 @@ mode_pill = (
     if api_key_set
     else "<span class='pill pill-amber'>retrieval-only (set ANTHROPIC_API_KEY for full agent)</span>"
 )
+
+# Corpus picker — visible if both curated + ingested arxiv are available.
+header_col, picker_col = st.columns([3, 1])
+with header_col:
+    st.markdown(mode_pill, unsafe_allow_html=True)
+with picker_col:
+    options = ["Curated (12, hand-labelled)"]
+    if arxiv is not None:
+        options.append(f"arXiv ingest ({len(arxiv[0])} papers)")
+    corpus_choice = st.selectbox(
+        "Corpus", options, label_visibility="collapsed", key="corpus_choice"
+    )
+
+if corpus_choice.startswith("arXiv") and arxiv is not None:
+    rows, chunks, index = arxiv
+else:
+    rows, chunks, index = curated
+
 st.markdown(
-    f"{mode_pill}"
     f"<span class='pill pill-grey'>{len(rows)} papers</span>"
     f"<span class='pill pill-grey'>{len(chunks)} chunks</span>",
     unsafe_allow_html=True,
@@ -190,15 +249,22 @@ with st.sidebar:
             st.write(row["text"][:400] + ("..." if len(row["text"]) > 400 else ""))
 
     st.subheader("Retrieval metrics")
-    st.caption("Run on the golden eval set (`data/golden/retrieval_eval.jsonl`).")
-    metrics = compute_corpus_metrics(index)
-    if metrics:
-        col1, col2 = st.columns(2)
-        col1.metric("Recall@5", f"{metrics.get('recall@5', 0):.3f}")
-        col2.metric("MRR",      f"{metrics.get('mrr', 0):.3f}")
-        col3, col4 = st.columns(2)
-        col3.metric("nDCG@5",   f"{metrics.get('ndcg@5', 0):.3f}")
-        col4.metric("Examples", f"{int(metrics.get('n_examples', 0))}")
+    if corpus_choice.startswith("Curated"):
+        st.caption("Run on the golden eval set (`data/golden/retrieval_eval.jsonl`).")
+        metrics = compute_corpus_metrics(index)
+        if metrics:
+            col1, col2 = st.columns(2)
+            col1.metric("Recall@5", f"{metrics.get('recall@5', 0):.3f}")
+            col2.metric("MRR",      f"{metrics.get('mrr', 0):.3f}")
+            col3, col4 = st.columns(2)
+            col3.metric("nDCG@5",   f"{metrics.get('ndcg@5', 0):.3f}")
+            col4.metric("Examples", f"{int(metrics.get('n_examples', 0))}")
+    else:
+        st.caption(
+            "Eval set is keyed against the curated corpus only — switch back "
+            "to **Curated** to see Recall/MRR/nDCG, or write a new eval set "
+            "for the ingested arXiv source IDs."
+        )
 
     st.subheader("Architecture")
     st.caption(

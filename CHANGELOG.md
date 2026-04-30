@@ -1,5 +1,46 @@
 # Changelog
 
+## Unreleased — v0.1 polish
+
+### Added
+
+- **SEC EDGAR ingestion** (`src/quant_agent/ingestion/sec_edgar.py`):
+  ticker→CIK resolver (24h disk-cached), rate-limit-aware fetcher,
+  10-K / 10-Q listing via the submissions API, dependency-light HTML
+  stripper, best-effort `Item N.` section splitting, and a
+  `documents_to_corpus` adapter that emits per-section chunks when
+  sections are detected.
+- **12 SEC EDGAR unit tests** (network-free): HTML stripping, item
+  splitting, section-bleed checks, source_id stability, corpus adapter.
+- **`--bm25-only` flag** on the ingestion pipeline: skip
+  Qdrant/embeddings for setups without Docker. Also `--output` to
+  override the BM25 corpus path.
+- **30-paper real arXiv corpus** at `data/golden/arxiv_corpus.jsonl`,
+  produced by `python -m quant_agent.ingestion.pipeline --query
+  "factor investing momentum value" --max-papers 30 --bm25-only`.
+- **Corpus picker** in the Streamlit UI: toggle between the 12-paper
+  curated set (with eval-set metrics shown) and the 30-paper arXiv ingest.
+- **Real synthesizer output** captured to `docs/DEMO_OUTPUT.md` —
+  Claude run with the exact synthesizer system prompt + retrieved
+  context, demonstrating the agent's actual cited answer for the BAB
+  question.
+
+### Changed
+
+- `pipeline.run()` is now `bm25_only`-aware; no longer requires
+  Qdrant + sentence-transformers in the runtime path when called with
+  the new flag.
+- Sample buttons in the UI now show distinct topic labels
+  (BAB factor / Fama-French 5 / Multiple testing / ML-quant pitfalls /
+  q-factor vs FF5) instead of "Sample 1..5". Hover reveals the full
+  question + topic.
+
+### Tests
+
+- 29 / 29 passing (17 prior + 12 new SEC EDGAR).
+
+---
+
 ## v0.1.0 — initial scaffold
 
 ### Added

@@ -26,9 +26,11 @@ def run(
     max_papers: int,
     chunk_size_tokens: int = 512,
     chunk_overlap_tokens: int = 64,
+    bm25_only: bool = False,
+    output_path: str | None = None,
 ) -> None:
     settings = get_settings()
-    logger.info("ingest_start", query=query, max_papers=max_papers)
+    logger.info("ingest_start", query=query, max_papers=max_papers, bm25_only=bm25_only)
 
     docs = search_arxiv(query, max_results=max_papers)
     logger.info("arxiv_fetched", n=len(docs))
@@ -46,22 +48,31 @@ def run(
         )
     logger.info("chunked", n_chunks=len(chunks), n_docs=len(docs))
 
-    # Lazy imports to avoid pulling in torch / qdrant-client for unit tests.
-    from quant_agent.retrieval.embeddings import get_embedder
-    from quant_agent.retrieval.vector_store import QdrantStore
+    if not bm25_only:
+        # Dense path: embed + upsert to Qdrant.
+        # Lazy imports keep unit tests free of torch / qdrant-client.
+        from quant_agent.retrieval.embeddings import get_embedder
+        from quant_agent.retrieval.vector_store import QdrantStore
 
-    embedder = get_embedder()
-    embeddings = embedder.embed_documents([c.text for c in chunks])
-    store = QdrantStore(vector_size=embedder.dim)
-    store.ensure_collection()
-    store.upsert(chunks, embeddings)
-    total = store.count()
-    logger.info("ingest_done", upserted=len(chunks), collection_total=total)
+        embedder = get_embedder()
+        embeddings = embedder.embed_documents([c.text for c in chunks])
+        store = QdrantStore(vector_size=embedder.dim)
+        store.ensure_collection()
+        store.upsert(chunks, embeddings)
+        total = store.count()
+        logger.info("dense_upserted", upserted=len(chunks), collection_total=total)
+    else:
+        logger.info("dense_skipped", reason="bm25_only=True")
 
-    # Persist the BM25 corpus next to the project root for the API to pick up.
+    # Always persist the BM25 corpus.
     import json
 
-    bm25_dump = settings.data_dir / "bm25_corpus.jsonl"
+    if output_path:
+        bm25_dump = Path(output_path)
+        bm25_dump.parent.mkdir(parents=True, exist_ok=True)
+    else:
+        bm25_dump = settings.data_dir / "bm25_corpus.jsonl"
+
     with bm25_dump.open("w", encoding="utf-8") as f:
         for c in chunks:
             f.write(
@@ -78,7 +89,7 @@ def run(
                 )
                 + "\n"
             )
-    logger.info("bm25_corpus_written", path=str(bm25_dump))
+    logger.info("bm25_corpus_written", path=str(bm25_dump), n_chunks=len(chunks))
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -88,6 +99,16 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--max-papers", type=int, default=30)
     p.add_argument("--chunk-size-tokens", type=int, default=512)
     p.add_argument("--chunk-overlap-tokens", type=int, default=64)
+    p.add_argument(
+        "--bm25-only",
+        action="store_true",
+        help="Skip dense embeddings + Qdrant upsert. Useful when you don't have Docker.",
+    )
+    p.add_argument(
+        "--output",
+        default=None,
+        help="Override the BM25 corpus output path.",
+    )
     args = p.parse_args(argv)
 
     run(
@@ -95,6 +116,8 @@ def main(argv: list[str] | None = None) -> int:
         max_papers=args.max_papers,
         chunk_size_tokens=args.chunk_size_tokens,
         chunk_overlap_tokens=args.chunk_overlap_tokens,
+        bm25_only=args.bm25_only,
+        output_path=args.output,
     )
     return 0
 

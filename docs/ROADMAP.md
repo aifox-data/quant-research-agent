@@ -18,9 +18,13 @@ piece to a production system.
 
 ## v0.2 — corpus depth (1–2 weeks)
 
-- [ ] **SEC EDGAR ingestion**. Section-aware chunking of 10-K and 10-Q
-      filings (Risk Factors, MD&A, Quantitative & Qualitative Disclosures).
-      Ticker→CIK resolver. Rate-limit-aware fetcher.
+- [x] **SEC EDGAR ingestion** — `src/quant_agent/ingestion/sec_edgar.py`.
+      Ticker→CIK resolver with 24h disk cache, rate-limit-aware fetcher
+      (150ms between requests, well under the 10/s SEC limit), 10-K /
+      10-Q listing via the submissions API, plain-text extraction via a
+      dependency-light HTML stripper, and best-effort splitting on
+      `Item N.` headers (Risk Factors, MD&A, Q&Q Disclosures, etc.).
+      12 unit tests (`tests/test_sec_edgar.py`), all network-free.
 - [ ] **FOMC statement / minutes ingestion**. Treat as a separate
       timeline-tagged corpus. Date filter on retrieval.
 - [ ] **arXiv full-PDF download path**. Currently we index title +
